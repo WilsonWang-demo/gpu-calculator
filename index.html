@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>B300 片數評估</title>
-<meta name="claude:search" content="給刑事警察局各單位使用的 B300 片數評估網頁。依序填誰會用、做什麼、選開源模型、語音與文件辨識，右側隨時顯示需要幾片 B300 和多少 VRAM。白底、藍色重點、大卡片。類似選配頁面形式的 GPU 計算器、LLM VRAM 計算器。">
+<meta name="claude:search" content="給刑事警察局各單位使用的 B300 片數評估網頁。以專案為單位，依序填專案和使用單位、做什麼、選開源模型、語音與文件辨識，隨時顯示每個專案和合計需要幾片 B300、多少 VRAM。白底、藍色重點、大卡片。類似選配頁面形式的 GPU 計算器、LLM VRAM 計算器。">
 <style>
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#0e1a28);--soft:light-dark(#eaf4fb,#182a3e);--card:light-dark(#ffffff,#152436);
@@ -31,6 +31,8 @@ input[type=number]{-moz-appearance:textfield}input::-webkit-outer-spin-button,in
 .steps button[aria-current]{border-color:var(--blue);color:var(--ink);font-weight:700}
 .w{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:40px;padding-block:clamp(22px,3.4vw,40px) 60px;align-items:start}
 .w.done{grid-template-columns:minmax(0,1fr)}
+.tag{font-weight:600;color:var(--blue);margin-bottom:4px}
+.pj{display:grid;gap:8px;margin-top:12px}.pj button{display:flex;gap:14px;align-items:center;text-align:left;width:100%;padding:12px 16px;font-weight:400}.pj button>span{flex:1}.pj b,.pj small{display:block}.pj strong{font-size:20px;white-space:nowrap}.pj [aria-pressed=true]{border-color:var(--blue);box-shadow:inset 0 0 0 1.5px var(--blue)}
 .sub{margin-top:6px;color:var(--mute)}
 .blk{margin-top:28px}.blk>h2{margin-bottom:12px}
 .pan{position:sticky;top:20px;background:var(--soft);border-radius:16px;padding:22px}
@@ -87,7 +89,7 @@ textarea{min-height:110px;font-size:15px;margin:10px 0}
 <div id="toast" role="status" hidden><span id="tMsg"></span><button class="txt" id="tUndo" type="button">復原</button></div>
 <script>
 {
-const $=i=>document.getElementById(i),KEY='cib-b300-v3',OLD='cib-b300-v2';
+const $=i=>document.getElementById(i),KEY='cib-b300-v4',OLD3='cib-b300-v3',OLD='cib-b300-v2';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ORG={'偵查大隊':['偵查第一大隊','偵查第二大隊','偵查第三大隊','偵查第四大隊','偵查第五大隊','偵查第六大隊','偵查第七大隊','偵查第八大隊','偵查第九大隊','電信偵查大隊','智慧財產權偵查大隊'],
 '中心':['偵防犯罪指揮中心','毒品查緝中心','科技犯罪防制中心','刑事鑑識中心','詐欺犯罪防制中心'],
@@ -127,8 +129,9 @@ const QOS=[[1,'順暢','每個模型至少開 2 份，語音和文件不占用�
 const G0={out:1000,in:5000,head:30,peak:20,page:800,util:90,line:30,ocr:10};
 const CFG={out:'每片每秒寫出（token）',in:'每片每秒讀入（token）',head:'預留的速度餘裕（%）',peak:'最忙一小時占全天用量（%）',page:'每頁文件換算（token）',util:'每片可使用的 VRAM（%）',line:'自填的語音模型，每片可同時處理（線）',ocr:'Granite 或自填的文件辨識，每片每秒（頁）'};
 const LIM={out:[1,1e6],in:[1,1e6],head:[0,90],peak:[1,100],page:[50,5000],util:[10,100],line:[1,1000],ocr:[.1,1000]};
-const D0=()=>({v:3,step:1,rows:[{name:'',ppl:50}],uses:['case','sum','qa'],f:8,p:20,ext:[],llm:['gemma31'],bits:8,cu:{P:70,A:70,kv:160},conc:0,ctx:0,th:0,sp:0,qos:1,asr:{on:false,m:'cw',n:10,gb:10},ocr:{on:false,m:'nemo',n:500,gb:10},g:{...G0}});
-let S=D0(),old=null,tm,lastErr='';
+const D0=()=>({v:3,step:1,name:'',rows:[{name:'',ppl:50}],uses:['case','sum','qa'],f:8,p:20,ext:[],llm:['gemma31'],bits:8,cu:{P:70,A:70,kv:160},conc:0,ctx:0,th:0,sp:0,qos:1,asr:{on:false,m:'cw',n:10,gb:10},ocr:{on:false,m:'nemo',n:500,gb:10},g:{...G0}});
+// PS＝所有專案，S＝正在編輯的專案；每個專案各自配整片
+let S=D0(),PS=[S],old=null,tm,lastErr='';
 // ---- 檢查讀入的資料 ----
 const num=(v,a,b,d)=>typeof v==='number'&&Number.isFinite(v)?Math.min(b,Math.max(a,v)):d;
 const str=v=>typeof v==='string'?v.trim().slice(0,30):'';
@@ -140,7 +143,7 @@ function cUnit(u){ // 其他單位：接受新版，也接受舊版複製碼
  return uses.length?{name:str(u.name)||'未命名單位',ppl,uses,f,p}:null}
 function clean(x){
  if(!x||x.v!==3||!Array.isArray(x.rows)||!Array.isArray(x.ext))return null;const d=D0();
- d.step=[1,2,3,4,5].includes(x.step)?x.step:1;
+ d.step=[1,2,3,4,5].includes(x.step)?x.step:1;d.name=str(x.name);
  d.rows=x.rows.slice(0,60).map(r=>({name:str(r?.name),ppl:num(r?.ppl,0,20000,0),o:!!r?.o}));if(!d.rows.length)d.rows=[{name:'',ppl:50}];
  d.uses=Array.isArray(x.uses)?x.uses.filter(k=>USES[k]):d.uses;d.f=num(x.f,0,500,8);d.p=num(x.p,1,500,20);d.ext=x.ext.map(cUnit).filter(Boolean);
  d.llm=Array.isArray(x.llm)?x.llm.filter(k=>LLM[k]||k==='own'):d.llm;d.bits=[16,8,4].includes(x.bits)?x.bits:8;
@@ -176,6 +179,12 @@ function calc(list=units()){
   const free=bins.reduce((a,b)=>a+cap-b,0);g.nv=g.big+bins.length+(g.kv>free?Math.ceil((g.kv-free)/cap-1e-6):0);g.ns=g.s>0?Math.max(1,Math.ceil(g.s-.005)):0;g.N=Math.max(g.nv,g.ns,mn)}
  const N=G.reduce((a,g)=>a+g.N,0),speed=need+as+os;
  return{load:Math.max(speed,((mw+ag)/mn+(og/mn)+kv)/cap),N:N+S.sp,G,ac,oc,speed,mw,kv,ag,og,used:mw+kv+ag+og,conc,ctx,cp,bad,multi:cp.filter(x=>x[2]>1)}}
+const inP=(p,f)=>{const o=S;S=p;try{return f()}finally{S=o}}; // 以專案 p 的內容執行 f
+const pname=p=>p.name||'專案'+('一二三四五六七八九十'[PS.indexOf(p)]||PS.indexOf(p)+1);
+const okP=p=>inP(p,ready),done=()=>PS.filter(okP),total=()=>done().reduce((a,p)=>a+inP(p,calc).N,0);
+function pick(p){p.g=S.g;p.step=S.step;S=p}
+const root=()=>({v:4,cur:PS.indexOf(S),ps:PS});
+function load(x){if(!x||x.v!==4||!Array.isArray(x.ps))return false;const a=x.ps.slice(0,40).map(clean).filter(Boolean);if(!a.length)return false;PS=a;S=a[x.cur]||a[0];return true}
 // ---- 顯示 ----
 const it=(x,d=0)=>x.toLocaleString('zh-TW',{maximumFractionDigits:d}),gb=x=>x>0&&x<1?'不到 1 GB':it(x)+' GB';
 const tk=x=>x>=1000?it(x/1000,x<1e4?1:0)+'K':it(x);
@@ -186,28 +195,29 @@ const why=R=>{const g=R.G[0],m=S.qos?2:1,t=[];
  if(R.G.length>1)t.push(R.G.map(x=>`${x.n} ${x.N} 片`).join('，')+'，分開放，不會互相拖慢。');
  if(g.N>m||g.nv>1)t.push(g.nv>g.ns?'對話的片數由 VRAM 決定，再少就放不下。':g.ns>g.nv?'對話的片數由速度決定，最忙的時候要這麼多片才來得及回應。':'對話需要的片數，用速度和 VRAM 算出來相同。');
  else if(S.qos)t.push('每個模型開 2 份，分在不同片上，一份忙或故障時由另一份接手。');
- if(R.load<1)t.push(`用量其實只占一片的${R.load<.01?'不到 1%':`約 ${Math.ceil(R.load*100)}%`}，多個單位可以共用，請加在一起評估，不要把各單位的片數相加。`);
+ if(R.load<1)t.push(`用量其實只占一片的${R.load<.01?'不到 1%':`約 ${Math.ceil(R.load*100)}%`}，同一個專案再加其他單位，片數不一定會增加。`);
  if(R.multi.length)t.push(R.multi.map(([n,c,k])=>`${esc(n)} 一份要用 ${k} 片`).join('，')+'。');
  if(S.sp)t.push(`另外包含 ${S.sp} 片備用。`);if(R.bad)t.push('自訂模型太大，超出可評估範圍。');return t.join('')};
 function pan(){const R=calc(),ok=ready();
- $('pan').innerHTML=ok?`<h2>目前評估</h2><div class="big">${R.N}<span>片 B300</span></div><p class="vr">VRAM 共 <b>${it(R.N*VRAM)} GB</b></p>${vram(R)}<p class="why">${why(R)}</p>`:'<h2>目前評估</h2><p style="margin-top:8px">選好單位和人數，這裡就會顯示需要幾片 B300。</p>';
+ $('pan').innerHTML=ok?`<h2>${esc(pname(S))}</h2><div class="big">${R.N}<span>片 B300</span></div><p class="vr">VRAM 共 <b>${it(R.N*VRAM)} GB</b></p>${vram(R)}<p class="why">${why(R)}</p>${done().length>1?`<p class="why">${done().length} 個專案合計 <b>${total()} 片</b></p>`:''}`:'<h2>目前評估</h2><p style="margin-top:8px">選好單位和人數，這裡就會顯示需要幾片 B300。</p>';
  $('bar').innerHTML=S.step===5?'':`<span>${ok?`<b>${R.N} 片 B300</b><small>VRAM 共 ${it(R.N*VRAM)} GB</small>`:'<small>先選單位和人數</small>'}</span><button type="button" class="go" data-a="next">${S.step===4?'看結果':'下一步'}</button>`;
  $('bar').hidden=S.step===5;$('pan').hidden=S.step===5;$('w').className='w'+(S.step===5?' done':'');
  const c=$('auto');if(c)c.textContent=`目前同時約 ${it(Math.ceil(R.conc))} 段對話，每段約 ${tk(R.ctx)} token`}
-const STEP=['誰會用','做什麼','選模型','語音和文件','結果'];
+const STEP=['專案和單位','做什麼','選模型','語音和文件','結果'];
 const seg=(id,o,v,own)=>`<div class="seg" role="radiogroup">${o.map(([x,l,s])=>`<label><input type="radio" name="${id}" id="${id}-${x}" data-r="${id}" value="${x}"${x===v?' checked':''}>${l}${s?`<small>${s}</small>`:''}</label>`).join('')}${own?`<input type="number" id="${id}-own" data-r="${id}" min="1" inputmode="numeric" placeholder="自己填" aria-label="自己填" value="${o.some(x=>x[0]===v)?'':v}">`:''}</div>`;
 const nav=()=>`<div class="nav">${S.step>1?'<button type="button" data-a="back">上一步</button>':''}<button type="button" class="go" data-a="next">${S.step===4?'看結果':'下一步'}</button><span class="err" id="err" role="alert"></span></div>`;
 const card=(k,m,t,sel,g)=>`<label class="o m"><input type="${t==='llm'?'checkbox':'radio'}" name="${t}m" id="${t}-${k}" data-m="${t}" value="${k}"${sel?' checked':''}><span><b>${m.n}${m.tag?`<em>${m.tag}</em>`:''}</b><small>${m.by}</small><small>${m.d}</small></span>${g?`<span class="g">${g}<small>VRAM</small></span>`:''}</label>`;
+const tag=()=>`<p class="tag">${esc(pname(S))}</p>`;
 const V={
-1:()=>`<h1 tabindex="-1">哪些單位會用？</h1><p class="sub">填大約人數就好，之後隨時可以改。</p><div class="blk">${S.rows.map((r,i)=>`<div class="u"><div class="nm"><select id="nm-${i}" data-nm="${i}" aria-label="單位"><option value="">選擇單位</option>${Object.entries(ORG).map(([g,a])=>`<optgroup label="${g}">${a.map(n=>`<option${!r.o&&n===r.name?' selected':''}>${n}</option>`).join('')}</optgroup>`).join('')}<option value="*"${r.o?' selected':''}>其他（自己填）</option></select>${r.o?`<input type="text" id="nx-${i}" data-nx="${i}" maxlength="30" placeholder="輸入單位名稱" aria-label="單位名稱" value="${esc(r.name)}">`:''}</div>
+1:()=>`<h1 tabindex="-1">這是什麼專案？誰會用？</h1><p class="sub">GPU 是以專案為單位分配。會一起用同一套系統的單位，放在同一個專案。</p><div class="blk"><h2><label for="pname">專案名稱</label></h2><input type="text" id="pname" maxlength="30" placeholder="例如：偵查問答助理" value="${esc(S.name)}"></div><div class="blk"><h2>使用單位和人數</h2>${S.rows.map((r,i)=>`<div class="u"><div class="nm"><select id="nm-${i}" data-nm="${i}" aria-label="單位"><option value="">選擇單位</option>${Object.entries(ORG).map(([g,a])=>`<optgroup label="${g}">${a.map(n=>`<option${!r.o&&n===r.name?' selected':''}>${n}</option>`).join('')}</optgroup>`).join('')}<option value="*"${r.o?' selected':''}>其他（自己填）</option></select>${r.o?`<input type="text" id="nx-${i}" data-nx="${i}" maxlength="30" placeholder="輸入單位名稱" aria-label="單位名稱" value="${esc(r.name)}">`:''}</div>
  <div class="num"><button type="button" id="l-${i}" data-pp="${i}" data-s="-1" aria-label="減少人數">−</button><input type="number" id="pp-${i}" data-ppl="${i}" min="0" max="20000" inputmode="numeric" aria-label="人數" value="${r.ppl||''}"><button type="button" id="g-${i}" data-pp="${i}" data-s="1" aria-label="增加人數">＋</button>人</div>
  ${S.rows.length>1?`<button type="button" class="x" data-del="${i}" aria-label="移除${esc(r.name||'這一列')}">✕</button>`:'<span></span>'}</div>`).join('')}<button type="button" data-a="add">＋ 再加一個單位</button></div>
- ${S.ext.length?`<div class="blk"><h2>其他單位傳來的</h2>${S.ext.map((u,i)=>`<div class="ck"><b>${esc(u.name)}</b><span>${it(u.ppl)} 人，每人一天約 ${it(u.f,1)} 次</span><button type="button" class="txt" data-dx="${i}" aria-label="移除${esc(u.name)}">移除</button></div>`).join('')}</div>`:''}`,
-2:()=>`<h1 tabindex="-1">想請 AI 幫忙做什麼？</h1><p class="sub">點一下就能選取或取消，可以選很多項。</p><div class="blk opts">${Object.entries(USES).map(([k,x])=>`<label class="o"><input type="checkbox" id="u-${k}" data-use="${k}"${S.uses.includes(k)?' checked':''}><svg viewBox="0 0 40 40" aria-hidden="true">${x.i}</svg><span><b>${x.n}</b><small>${x.d}</small></span><u aria-hidden="true">✓</u></label>`).join('')}</div>
+ ${S.ext.length?`<div class="blk"><h2>其他單位傳來的</h2>${S.ext.map((u,i)=>`<div class="ck"><b>${esc(u.name)}</b><span>${it(u.ppl)} 人，每人一天約 ${it(u.f,1)} 次</span><button type="button" class="txt" data-dx="${i}" aria-label="移除${esc(u.name)}">移除</button></div>`).join('')}</div>`:''}${PS.length>1?`<p style="margin-top:20px"><button type="button" class="txt" data-a="delP">刪除這個專案</button></p>`:''}`,
+2:()=>`${tag()}<h1 tabindex="-1">想請 AI 幫忙做什麼？</h1><p class="sub">點一下就能選取或取消，可以選很多項。</p><div class="blk opts">${Object.entries(USES).map(([k,x])=>`<label class="o"><input type="checkbox" id="u-${k}" data-use="${k}"${S.uses.includes(k)?' checked':''}><svg viewBox="0 0 40 40" aria-hidden="true">${x.i}</svg><span><b>${x.n}</b><small>${x.d}</small></span><u aria-hidden="true">✓</u></label>`).join('')}</div>
  <div class="blk"><h2>一位同仁多常用？</h2><div class="seg f" role="radiogroup">${FREQ.map(([v,n,t])=>`<label><input type="radio" name="f" id="f-${v}" data-r="f" value="${v}"${S.f===v?' checked':''}><b>${n}</b><small>${t}</small><small>一天約 ${v} 次</small></label>`).join('')}</div></div>
  <div class="blk"><h2>用起來要多順？</h2><div class="seg f" role="radiogroup">${QOS.map(([v,n,t])=>`<label><input type="radio" name="qos" id="qos-${v}" data-r="qos" value="${v}"${S.qos===v?' checked':''}><b>${n}</b><small>${t}</small></label>`).join('')}</div></div>
  ${S.uses.some(k=>USES[k].pages)?`<div class="blk"><h2>一份文件大約幾頁？</h2>${seg('p',[[5,'5 頁'],[20,'20 頁'],[60,'60 頁']],S.p,true)}</div>`:''}`,
-3:()=>`<h1 tabindex="-1">想放哪個語言模型？</h1><p class="sub">都是可以裝在機關內部的開源模型。選一個就好，要同時放多個也可以。</p>
+3:()=>`${tag()}<h1 tabindex="-1">想放哪個語言模型？</h1><p class="sub">都是可以裝在機關內部的開源模型。選一個就好，要同時放多個也可以。</p>
  <div class="blk opts">${Object.entries(LLM).map(([k,m])=>card(k,m,'llm',S.llm.includes(k),gb(size(m)))).join('')}${card('own',{n:'其他模型',by:'自己填規格',d:'清單裡沒有的模型'},'llm',S.llm.includes('own'),gb(size(model('own'))))}</div>
  ${S.llm.includes('own')?`<div class="sub2"><div class="cfg">${[['P','總參數（十億，B）'],['A','每次啟動參數（B），一般模型同上'],['kv','每 token 對話暫存（KiB）']].map(([k,l])=>`<label>${l}<input type="number" id="cu-${k}" data-cu="${k}" min="0" step="any" value="${S.cu[k]}"></label>`).join('')}</div></div>`:''}
  ${S.llm.length>1?`<p class="sub" style="margin-top:14px">選了 ${S.llm.length} 個模型，用量會平均分給它們。</p>`:''}
@@ -216,23 +226,25 @@ const V={
  <div class="blk"><h3>同時有幾段對話在跑？（併發）</h3><p class="n" style="margin-bottom:8px">選自動，就依人數和使用頻率推算最忙的時候。</p>${seg('conc',[[0,'自動'],[10,'10 段'],[50,'50 段'],[100,'100 段'],[200,'200 段']],S.conc,true)}</div>
  <div class="blk"><h3>每段對話保留多長？（context）</h3><p class="n" style="margin-bottom:8px">AI 一次能記住的內容，越長越占 VRAM。32K 大約是 40 頁文件。</p>${seg('ctx',[[0,'自動'],[8192,'8K'],[32768,'32K'],[131072,'128K']],S.ctx)}</div>
  <div class="blk"><h3>模型精度</h3><p class="n" style="margin-bottom:8px">位元越少越省 VRAM，但回答品質可能下降。gpt-oss 固定為原廠 4-bit。</p>${seg('bits',[[8,'8-bit','一般建議'],[4,'4-bit','較省'],[16,'16-bit','原始精度']],S.bits)}</div></details>`,
-4:()=>{const A=S.asr,O=S.ocr;return `<h1 tabindex="-1">還要處理語音或文件嗎？</h1><p class="sub">不需要的話，直接看結果。</p>
+4:()=>{const A=S.asr,O=S.ocr;return `${tag()}<h1 tabindex="-1">還要處理語音或文件嗎？</h1><p class="sub">不需要的話，直接看結果。</p>
  <div class="blk"><label class="sw"><input type="checkbox" id="asr-on" data-on="asr" role="switch"${A.on?' checked':''}><span><b>語音轉文字（ASR）</b><small>例如把偵訊錄音、會議錄音轉成文字</small></span><i></i></label>
  ${A.on?`<div class="sub2"><div><h3>同時幾線錄音要轉？</h3>${seg('asrn',[[5,'5 線'],[10,'10 線'],[30,'30 線'],[60,'60 線']],A.n,true)}</div><div><h3>語音模型</h3><div class="opts">${Object.entries(ASR).map(([k,m])=>card(k,m,'asr',A.m===k,m.gb?gb(m.gb):'')).join('')}</div>${A.m==='own'?`<label class="n" style="display:block;margin-top:12px">每份模型的 VRAM（GB）<input type="number" id="asr-gb" data-gb="asr" min="0.1" step="any" value="${A.gb}"></label>`:''}</div></div>`:''}</div>
  <div class="blk"><label class="sw"><input type="checkbox" id="ocr-on" data-on="ocr" role="switch"${O.on?' checked':''}><span><b>文件辨識（OCR）</b><small>例如把掃描的卷宗、筆錄變成可搜尋的文字</small></span><i></i></label>
  ${O.on?`<div class="sub2"><div><h3>最忙的一小時要辨識幾頁？</h3>${seg('ocrn',[[500,'500 頁'],[2000,'2,000 頁'],[10000,'10,000 頁']],O.n,true)}</div><div><h3>文件辨識模型</h3><div class="opts">${Object.entries(OCR).map(([k,m])=>card(k,m,'ocr',O.m===k,m.gb?'約 '+gb(m.gb):'')).join('')}</div>${O.m==='own'?`<label class="n" style="display:block;margin-top:12px">每份模型的 VRAM（GB）<input type="number" id="ocr-gb" data-gb="ocr" min="0.1" step="any" value="${O.gb}"></label>`:''}</div></div>`:''}</div>`},
-5:()=>{const R=calc(),L=units(),pp=L.reduce((a,u)=>a+u.ppl,0),row=(n,t,s)=>`<div class="ck"><b>${n}</b><span>${t}</span><button type="button" class="txt" data-go="${s}" aria-label="修改${n}">修改</button></div>`;
- return `<h1 tabindex="-1">${L.length===1?esc(L[0].name):L.length+' 個單位'}需要</h1>
- <div class="res"><div><div class="big">${R.N}<span>片 B300</span></div><p class="vr">VRAM 共 <b>${it(R.N*VRAM)} GB</b></p>${R.N>1?`<p class="n">${R.N} 片 × 每片 ${VRAM} GB</p>`:''}<div class="gpus" aria-hidden="true">${'<div class="gpu"></div>'.repeat(Math.min(R.N,64))}</div></div>
- <div><h2>VRAM 用在哪裡</h2>${vram(R)}<p class="why">${why(R)}</p></div></div>
+5:()=>{const R=calc(),L=units(),pp=L.reduce((a,u)=>a+u.ppl,0),D=done(),T=total(),many=D.length>1,row=(n,t,s)=>`<div class="ck"><b>${n}</b><span>${t}</span><button type="button" class="txt" data-go="${s}" aria-label="修改${n}">修改</button></div>`;
+ return `<h1 tabindex="-1">${many?D.length+' 個專案共':esc(pname(S))}需要</h1>
+ <div class="res"><div><div class="big">${T}<span>片 B300</span></div><p class="vr">VRAM 共 <b>${it(T*VRAM)} GB</b></p>${T>1?`<p class="n">${it(T)} 片 × 每片 ${VRAM} GB</p>`:''}<div class="gpus" aria-hidden="true">${'<div class="gpu"></div>'.repeat(Math.min(T,64))}</div></div>
+ <div>${many?`<h2>各專案的片數</h2><p class="n">點選專案可以看明細。</p><div class="pj">${D.map(p=>`<button type="button" data-pick="${PS.indexOf(p)}" aria-pressed="${p===S}"><span><b>${esc(pname(p))}</b><small>${inP(p,units).map(u=>esc(u.name)).join('、')}</small></span><strong>${inP(p,calc).N} 片</strong></button>`).join('')}</div>`:`<h2>VRAM 用在哪裡</h2>${vram(R)}<p class="why">${why(R)}</p>`}</div></div>
+ <div class="nav" style="margin-top:18px"><button type="button" data-a="addP">＋ 再建一個專案</button><span class="n">不同專案各自配整片，不能共用。</span></div>
+ ${many?`<div class="blk"><h2>${esc(pname(S))}：${R.N} 片，VRAM 共 ${it(R.N*VRAM)} GB</h2>${vram(R)}<p class="why">${why(R)}</p></div>`:''}
  <div class="blk"><h2>要多準備備用片嗎？</h2><p class="n" style="margin-bottom:10px">有一片故障時，可以由備用片接手。</p>${seg('sp',[[0,'不用'],[1,'1 片'],[2,'2 片'],[4,'4 片']],S.sp)}</div>
  <div class="blk"><h2>評估條件</h2>${row('誰會用',L.map(u=>`${esc(u.name)} ${it(u.ppl)} 人`).join('、')+(L.length>1?`，共 ${it(pp)} 人`:''),1)}${row('做什麼',S.rows.some(r=>r.name&&r.ppl)?`${S.uses.map(k=>USES[k].n).join('、')}，每人一天約 ${it(S.f,1)} 次`:'依各單位傳來的內容',2)}${row('用起來多順',QOS.find(x=>x[0]===S.qos).slice(1).join('，'),2)}${row('語言模型',R.cp.map(([n,c,k])=>`${esc(n)}，開 ${c} 份（pod）${k>1?`，每份用 ${k} 片`:''}`).join('；'),3)}${row('併發和長度',`最忙時同時約 ${it(Math.ceil(R.conc))} 段對話，每段約 ${tk(R.ctx)} token${S.th?'，回答前先思考':''}`,3)}${row('語音轉文字',S.asr.on?`${ASR[S.asr.m].n}，同時 ${it(S.asr.n)} 線，開 ${R.ac} 份（pod）`:'沒有計入',4)}${row('文件辨識',S.ocr.on?`${OCR[S.ocr.m].n}，每小時 ${it(S.ocr.n)} 頁，開 ${R.oc} 份（pod）`:'沒有計入',4)}</div>
  <div class="nav"><button type="button" class="go" data-a="copy">複製結果</button>${canPrint?'<button type="button" data-a="print">列印或存成 PDF</button>':''}<button type="button" class="txt" data-a="reset">全部重來</button></div>
- <details id="impBox"><summary>加入其他單位傳來的結果</summary><p class="n">各單位按「複製結果」後把文字傳給你，貼在這裡就會一起計算。語言模型、語音和文件辨識以你這一頁選的為準。</p><textarea id="io" aria-label="貼上其他單位的結果"></textarea><button type="button" data-a="imp">加入</button></details>
- <details id="how"><summary>這個數字怎麼算的</summary><p>分別算「速度」和「VRAM」各需要幾片，取較多的那個。選「順暢」或「最順」時，每個模型至少開 2 份（pod），對話和語音、文件放在不同片，同時使用也不會互相搶。</p><ul><li><b>速度：</b>把全天用量的 ${S.g.peak}% 放在最忙的一小時。一片 B300 以每秒寫出 ${it(S.g.out)}、讀入 ${it(S.g.in)} 個 token（AI 計算文字的單位）計算，再預留 ${it(S.g.head)}% 餘裕。寫出速度參考 NVIDIA 公布的 Gemma 4 31B 在 B200 上的實測（約 1,097），讀入速度是規劃值。更大的模型依比例放慢，gpt-oss 依公開實測調快 2.5 倍。</li><li><b>語言模型：</b>總參數 × 精度，再加一成載入空間。速度需要越多片，就要放越多份。</li><li><b>同時對話：</b>同時幾段 × 每段長度 × 該模型每個 token 的暫存量。</li><li><b>語音：</b>長問每片 60 線、Whisper 和 Breeze 每片 8 線，參考台灣大哥大公布的測試（Breeze 以 Whisper 為基礎，沿用同一數字）。測試用的是較小的 RTX PRO 6000，所以偏保守。長問沒有公布 VRAM，以測試卡的 96 GB 當上限。</li><li><b>文件：</b>Nemotron 兩種模型採 NVIDIA 公布的每秒頁數，再留 ${it(S.g.head)}% 餘裕。</li><li>選「最省」時，語音、文件和語言模型共用同一片。</li><li>每片 288 GB，最多用到 ${S.g.util}%，其餘留給系統。</li></ul><p>這是規劃估算，實際片數以上機測試為準。文件辨識的 VRAM 原廠沒有公布，先以 8 GB 估算。</p>
+ <details id="impBox"><summary>加入別人傳來的專案</summary><p class="n">對方按「複製結果」後把文字傳給你，貼在這裡就會加入合計。名稱相同的專案會更新成新內容。</p><textarea id="io" aria-label="貼上別人的結果"></textarea><button type="button" data-a="imp">加入</button></details>
+ <details id="how"><summary>這個數字怎麼算的</summary><p>平台以專案為單位配整張 GPU，所以每個專案各自算出整片，再相加。每個專案分別算「速度」和「VRAM」各需要幾片，取較多的那個。選「順暢」或「最順」時，每個模型至少開 2 份（pod），對話和語音、文件放在不同片，同時使用也不會互相搶。</p><ul><li><b>速度：</b>把全天用量的 ${S.g.peak}% 放在最忙的一小時。一片 B300 以每秒寫出 ${it(S.g.out)}、讀入 ${it(S.g.in)} 個 token（AI 計算文字的單位）計算，再預留 ${it(S.g.head)}% 餘裕。寫出速度參考 NVIDIA 公布的 Gemma 4 31B 在 B200 上的實測（約 1,097），讀入速度是規劃值。更大的模型依比例放慢，gpt-oss 依公開實測調快 2.5 倍。</li><li><b>語言模型：</b>總參數 × 精度，再加一成載入空間。速度需要越多片，就要放越多份。</li><li><b>同時對話：</b>同時幾段 × 每段長度 × 該模型每個 token 的暫存量。</li><li><b>語音：</b>長問每片 60 線、Whisper 和 Breeze 每片 8 線，參考台灣大哥大公布的測試（Breeze 以 Whisper 為基礎，沿用同一數字）。測試用的是較小的 RTX PRO 6000，所以偏保守。長問沒有公布 VRAM，以測試卡的 96 GB 當上限。</li><li><b>文件：</b>Nemotron 兩種模型採 NVIDIA 公布的每秒頁數，再留 ${it(S.g.head)}% 餘裕。</li><li>選「最省」時，語音、文件和語言模型共用同一片。</li><li>每片 288 GB，最多用到 ${S.g.util}%，其餘留給系統。</li></ul><p>這是規劃估算，實際片數以上機測試為準。文件辨識的 VRAM 原廠沒有公布，先以 8 GB 估算。</p>
  <details><summary>調整試算假設（資訊人員使用）</summary><div class="cfg">${Object.entries(CFG).map(([k,l])=>`<label>${l}<input type="number" id="g_${k}" data-g="${k}" step="any" min="${LIM[k][0]}" max="${LIM[k][1]}" value="${S.g[k]}"></label>`).join('')}</div><button type="button" data-a="cfgR">恢復預設</button></details></details>`}};
 let canPrint=false;try{canPrint=window.self===window.top&&!window.claude}catch(e){}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(root()))}catch(e){}}
 function render(jump){
  const id=document.activeElement?.id,open=[...document.querySelectorAll('details[open]')].map(x=>x.id||'in');
  $('steps').innerHTML=STEP.map((n,i)=>`<button type="button" data-go="${i+1}"${S.step===i+1?' aria-current="step"':''}>${n}</button>`).join('');
@@ -244,21 +256,25 @@ function check(n){ // 前往第 n 步之前，前面的步驟要填好
  if(n>1&&!ready())return[1,S.rows.some(r=>r.name)?'請填人數':'請先選擇單位'];
  if(n>2&&!S.uses.length&&S.rows.some(r=>r.name&&r.ppl))return[2,'請至少選一項'];
  if(n>3&&!S.llm.length)return[3,'請至少選一個模型'];return null}
-function go(n){const e=check(n);if(e){const mv=S.step!==e[0];S.step=e[0];if(mv)render(true);$('err').textContent=e[1];if(matchMedia('(max-width:900px)').matches)toast(e[1]);return}S.step=n;render(true)}
+function go(n){if(n===5&&!ready()&&!S.rows.some(r=>r.name)&&done().length){const x=S;pick(done()[0]);PS=PS.filter(p=>p!==x)} // 空白的新專案直接略過
+ const e=check(n);if(e){const mv=S.step!==e[0];S.step=e[0];if(mv)render(true);$('err').textContent=e[1];if(matchMedia('(max-width:900px)').matches)toast(e[1]);return}S.step=n;render(true)}
 function toast(m,undo){clearTimeout(tm);$('tMsg').textContent=m;$('tUndo').hidden=!undo;old=undo||null;$('toast').hidden=false;tm=setTimeout(()=>{$('toast').hidden=true},undo?9000:4500)}
-const keep=()=>JSON.stringify(S);
+const keep=()=>JSON.stringify(root());
 const A={next(){go(S.step+1)},back(){go(S.step-1)},add(){S.rows.push({name:'',ppl:50});render();$('nm-'+(S.rows.length-1)).focus()},
- reset(){const k=keep();S={...D0(),g:S.g};render(true);toast('已清空',k)},print(){print()},copy,imp,cfgR(){S.g={...G0};render()}};
+ addP(){const p=D0();PS.push(p);pick(p);p.step=1;render(true)},delP(){const k=keep(),x=S,q=PS.filter(p=>p!==x);pick(done().find(p=>p!==x)||q[0]);PS=q;if(ready())S.step=5;render(true);toast('已刪除專案',k)},
+ reset(){const k=keep();S={...D0(),g:S.g};PS=[S];render(true);toast('已清空',k)},print(){print()},copy,imp,cfgR(){S.g={...G0};PS.forEach(p=>p.g=S.g);render()}};
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
- if(b.id==='tUndo'){if(old){S=clean(JSON.parse(old))||S;old=null;$('toast').hidden=true;render(true)}}
+ if(b.id==='tUndo'){if(old){load(JSON.parse(old));old=null;$('toast').hidden=true;render(true)}}
  else if(d.go)go(+d.go);
+ else if(d.pick){pick(PS[+d.pick]);render();document.querySelector(`[data-pick="${d.pick}"]`).focus({preventScroll:true})}
  else if(d.pp){const r=S.rows[+d.pp],v=r.ppl,s=+d.s,q=(s>0?v>=100:v>100)?50:10;r.ppl=Math.min(20000,Math.max(0,s>0?Math.floor(v/q)*q+q:Math.ceil(v/q)*q-q));$('pp-'+d.pp).value=r.ppl||'';upd()}
  else if(d.del){const k=keep();S.rows.splice(+d.del,1);render();toast('已移除',k)}
  else if(d.dx){const k=keep();S.ext.splice(+d.dx,1);render();toast('已移除',k)}
  else if(d.a)A[d.a]()});
 function setR(k,v){if(k==='asrn')S.asr.n=v;else if(k==='ocrn')S.ocr.n=v;else S[k]=v}
 document.addEventListener('input',e=>{const t=e.target,d=t.dataset,v=Number(t.value);if(t.type==='radio'||t.type==='checkbox')return;
- if(d.ppl!==undefined){S.rows[+d.ppl].ppl=Math.min(20000,Math.max(0,Math.round(v)||0));upd()}
+ if(t.id==='pname'){S.name=t.value.trim();upd()}
+ else if(d.ppl!==undefined){S.rows[+d.ppl].ppl=Math.min(20000,Math.max(0,Math.round(v)||0));upd()}
  else if(d.nx!==undefined){S.rows[+d.nx].name=t.value.trim();upd()}
  else if(d.r&&v>=1){setR(d.r,Math.min(d.r==='p'?500:d.r==='conc'?20000:1e6,Math.round(v)));document.querySelectorAll(`input[type=radio][name="${d.r}"]`).forEach(x=>x.checked=+x.value===Math.round(v));upd()}
  else if(d.cu&&t.value!==''&&v>=(d.cu==='kv'?0:.1)){S.cu[d.cu]=Math.min(5000,v);upd()}
@@ -274,16 +290,20 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;if($('err'))
  else if(d.g){const n=Number(t.value),l=LIM[d.g];if(t.value!==''&&n>=l[0]&&n<=l[1])S.g[d.g]=n;render()}});
 // ---- 複製與彙整 ----
 const enc=o=>btoa(Array.from(new TextEncoder().encode(JSON.stringify(o)),c=>String.fromCharCode(c)).join('')),dec=s=>JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0))));
-function report(){const R=calc(),L=units();return['B300 片數評估結果',`需要 ${R.N} 片 B300，VRAM 共 ${it(R.N*VRAM)} GB`,R.G.length>1?`片數分配：${R.G.map(g=>`${g.n} ${g.N} 片`).join('、')}${S.sp?`、備用 ${S.sp} 片`:''}`:`使用方式：${QOS.find(x=>x[0]===S.qos)[1]}`,`VRAM 用量：${parts(R).map(([n,g])=>`${n} ${gb(g)}`).join('、')}`,'',...L.map(u=>`${u.name}：${it(u.ppl)} 人，每人一天約 ${it(u.f,1)} 次（${u.uses.map(k=>USES[k].n).join('、')}）`),`語言模型：${R.cp.map(([n,c])=>`${n} × ${c} 份`).join('、')}`,`併發：同時約 ${it(Math.ceil(R.conc))} 段，每段約 ${tk(R.ctx)} token${S.th?'，回答前先思考':''}`,`語音轉文字：${S.asr.on?`${ASR[S.asr.m].n}，同時 ${it(S.asr.n)} 線`:'沒有計入'}`,`文件辨識：${S.ocr.on?`${OCR[S.ocr.m].n}，每小時 ${it(S.ocr.n)} 頁`:'沒有計入'}`,'','（彙整用，請保留下一行）','GPU1:'+enc(L)].join('\n')}
+function report(){const D=done(),T=total(),one=()=>{const R=calc();return[`【${pname(S)}】${R.N} 片 B300，VRAM 共 ${it(R.N*VRAM)} GB`,`使用方式：${QOS.find(x=>x[0]===S.qos)[1]}（${R.G.map(g=>`${g.n} ${g.N} 片`).join('、')}${S.sp?`、備用 ${S.sp} 片`:''}）`,`VRAM 用量：${parts(R).map(([n,g])=>`${n} ${gb(g)}`).join('、')}`,...units().map(u=>`${u.name}：${it(u.ppl)} 人，每人一天約 ${it(u.f,1)} 次（${u.uses.map(k=>USES[k].n).join('、')}）`),`語言模型：${R.cp.map(([n,c])=>`${n} × ${c} 份`).join('、')}`,`併發：同時約 ${it(Math.ceil(R.conc))} 段，每段約 ${tk(R.ctx)} token${S.th?'，回答前先思考':''}`,`語音轉文字：${S.asr.on?`${ASR[S.asr.m].n}，同時 ${it(S.asr.n)} 線`:'沒有計入'}`,`文件辨識：${S.ocr.on?`${OCR[S.ocr.m].n}，每小時 ${it(S.ocr.n)} 頁`:'沒有計入'}`,''].join('\n')};
+ return['B300 片數評估結果',`${D.length} 個專案共需要 ${T} 片 B300，VRAM 共 ${it(T*VRAM)} GB`,'',...D.map(p=>inP(p,one)),'（彙整用，請保留下一行）','GPU2:'+enc(D.map(p=>{const{g,...x}=p;return{...x,name:pname(p)}}))].join('\n')}
 async function copy(){const t=report();try{await navigator.clipboard.writeText(t);toast('已複製，可以貼到郵件或公文')}catch(e){$('impBox').open=true;$('io').value=t;$('io').focus();$('io').select();toast('請按 Ctrl+C 複製選取的文字')}}
-function imp(){let L=[];try{for(const m of $('io').value.matchAll(/GPU1:([A-Za-z0-9+/=]+)/g)){const a=dec(m[1]);if(!Array.isArray(a))throw 0;L.push(...a.map(cUnit))}}catch(e){L=[null]}
- if(!L.length||L.includes(null)){toast('找不到可以加入的內容，請貼上完整的複製結果');return}
- const k=keep();for(const u of L){S.rows=S.rows.filter(r=>r.name!==u.name);const i=S.ext.findIndex(x=>x.name===u.name);if(i<0)S.ext.push(u);else S.ext[i]=u}if(!S.rows.length)S.rows=[{name:'',ppl:50}];$('io').value='';render(true);toast(`已加入 ${L.length} 個單位`,k)}
-function start(d){let s=clean(d);
- try{if(!s)s=clean(JSON.parse(localStorage.getItem(KEY)));
-  if(!s){const L=(JSON.parse(localStorage.getItem(OLD))?.units||[]).map(cUnit).filter(u=>u&&u.ppl);if(L.length){const[u,...r]=L;s=clean({...D0(),rows:[{name:u.name,ppl:u.ppl,o:!NAMES.includes(u.name)}],uses:u.uses,f:u.f,p:u.p,ext:r})}}}catch(e){}
- if(s)S=s;if(check(S.step))S.step=1;render()}
-const hot=window.claude?.hot;hot?.snapshot?.(()=>S);
+function imp(){let L=[],U=[];const v=$('io').value;try{for(const m of v.matchAll(/GPU2:([A-Za-z0-9+/=]+)/g)){const a=dec(m[1]);if(!Array.isArray(a))throw 0;L.push(...a.map(clean))}
+  for(const m of v.matchAll(/GPU1:([A-Za-z0-9+/=]+)/g)){const a=dec(m[1]);if(!Array.isArray(a))throw 0;U.push(...a.map(cUnit))}}catch(e){L=[null]} // GPU1＝舊版單位格式，放進目前的專案
+ if(!(L.length+U.length)||L.includes(null)||U.includes(null)){toast('找不到可以加入的內容，請貼上完整的複製結果');return}
+ const k=keep();for(const p of L){p.g=S.g;const i=PS.findIndex(x=>pname(x)===p.name);if(i<0)PS.push(p);else{if(PS[i]===S){p.step=S.step;S=p}PS[i]=p}}
+ for(const u of U){S.rows=S.rows.filter(r=>r.name!==u.name);const i=S.ext.findIndex(x=>x.name===u.name);if(i<0)S.ext.push(u);else S.ext[i]=u}if(!S.rows.length)S.rows=[{name:'',ppl:50}];
+ $('io').value='';render(true);toast(L.length?`已加入 ${L.length} 個專案`:`已把 ${U.length} 個單位加入目前的專案`,k)}
+function start(d){let s=null;const get=k=>JSON.parse(localStorage.getItem(k));
+ try{if(!load(d)&&!load(get(KEY))){s=clean(d)||clean(get(OLD3)); // 舊版只有一份內容，轉成一個專案
+  if(!s){const L=(get(OLD)?.units||[]).map(cUnit).filter(u=>u&&u.ppl);if(L.length){const[u,...r]=L;s=clean({...D0(),rows:[{name:u.name,ppl:u.ppl,o:!NAMES.includes(u.name)}],uses:u.uses,f:u.f,p:u.p,ext:r})}}}}catch(e){}
+ if(s){S=s;PS=[s]}for(const p of PS)p.g=S.g;if(check(S.step))S.step=1;render()}
+const hot=window.claude?.hot;hot?.snapshot?.(root);
 if(hot?.ready)hot.ready(start);else start(hot?.data);
 }
 </script>
