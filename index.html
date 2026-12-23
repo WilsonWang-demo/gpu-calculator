@@ -92,7 +92,7 @@ textarea{min-height:110px;font-size:15px;margin:10px 0}
 <div id="toast" role="status" hidden><span id="tMsg"></span><button class="txt" id="tUndo" type="button">復原</button></div>
 <script>
 {
-const $=i=>document.getElementById(i),KEY='cib-b300-v4',OLD3='cib-b300-v3',OLD='cib-b300-v2';
+const $=i=>document.getElementById(i),KEY='cib-b300-v4';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ORG={'偵查大隊':['偵查第一大隊','偵查第二大隊','偵查第三大隊','偵查第四大隊','偵查第五大隊','偵查第六大隊','偵查第七大隊','偵查第八大隊','偵查第九大隊','電信偵查大隊','智慧財產權偵查大隊'],
 '中心':['偵防犯罪指揮中心','毒品查緝中心','科技犯罪防制中心','刑事鑑識中心','詐欺犯罪防制中心'],
@@ -129,7 +129,7 @@ const OCR={nemo:{n:'Nemotron OCR v2',by:'NVIDIA，美國',d:'支援繁體中文�
 const VRAM=288,RAG=8; // RAG＝向量與重排序模型每份 VRAM（GB），規劃值
 // ---- 使用體驗：1、2 時每個模型至少開 2 份（pod）；1＝語音和文件共用另一組片，2＝三者各自一組，0＝全部共用 ----
 const QOS=[[1,'順暢','每個模型至少開 2 份，語音、文件和檢索不占用對話的片'],[2,'最順','對話、語音、文件、檢索各用各的片'],[0,'最省','全部共用，忙的時候可能要等']];
-const G0={out:1000,in:5000,head:30,peak:20,page:800,util:90,line:30,ocr:10,have:0}; // have＝使用者自己填的可用片數，0＝沒填，只存在瀏覽器
+const G0={out:1000,in:5000,head:30,peak:20,page:800,util:90,line:30,ocr:10,have:0}; // have＝使用者自己填的可用片數，0＝沒填，關掉網頁就清除
 const CFG={out:'每片每秒寫出（token）',in:'每片每秒讀入（token）',head:'預留的速度餘裕（%）',peak:'最忙一小時占全天用量（%）',page:'每頁文件換算（token）',util:'每片可使用的 VRAM（%）',line:'自填的語音模型，每片可同時處理（線）',ocr:'Granite 或自填的文件辨識，每片每秒（頁）'};
 const LIM={out:[1,1e6],in:[1,1e6],head:[0,90],peak:[1,100],page:[50,5000],util:[10,100],line:[1,1000],ocr:[.1,1000],have:[0,10000]};
 const D0=()=>({v:3,step:1,name:'',rows:[{name:'',ppl:50}],uses:['case','sum','qa'],f:8,p:20,ext:[],llm:[],vu:false,bits:8,cu:{P:70,A:70,kv:160},conc:0,ctx:0,th:0,sp:0,qos:1,asr:{on:false,m:'cw',n:10,gb:10},ocr:{on:false,m:'nemo',n:500,gb:10},pods:{},sim:30,mix:{},rag:{on:false},box:{on:false,n:2},g:{...G0}});
@@ -260,7 +260,7 @@ const V={
  return `<h1 tabindex="-1">${many?D.length+' 個專案共':esc(pname(S))}需要</h1>
  <div class="res"><div><div class="big">${T}<span>片 B300</span></div><p class="vr">VRAM 共 <b>${it(T*VRAM)} GB</b></p>${T>1?`<p class="n">${it(T)} 片 × 每片 ${VRAM} GB</p>`:''}<div class="gpus" aria-hidden="true">${'<div class="gpu"></div>'.repeat(Math.min(T,64))}</div></div>
  <div>${many?`<h2>各專案的片數</h2><p class="n">點選專案可以看明細。</p><div class="pj">${D.map(p=>`<button type="button" data-pick="${PS.indexOf(p)}" aria-pressed="${p===S}"><span><b>${esc(pname(p))}</b><small>${inP(p,units).map(u=>esc(u.name)).join('、')}</small></span><strong>${inP(p,calc).N} 片</strong></button>`).join('')}</div>`:`<h2>VRAM 用在哪裡</h2>${vram(R)}<p class="why">${why(R)}</p>`}</div></div>
- <div class="hv"><label for="have"><b>可以用的 B300 有幾片？</b><small>選填。只存在這台電腦，不會寫進複製的結果。</small></label><input type="number" id="have" data-have min="0" max="10000" inputmode="numeric" placeholder="例如 8" value="${S.g.have||''}"><p id="hvr">${fit(T)}</p></div>
+ <div class="hv"><label for="have"><b>可以用的 B300 有幾片？</b><small>選填。關掉網頁就會清除，也不會寫進複製的結果。</small></label><input type="number" id="have" data-have min="0" max="10000" inputmode="numeric" placeholder="例如 8" value="${S.g.have||''}"><p id="hvr">${fit(T)}</p></div>
  <p class="n" style="margin-top:14px">片數依公開測試數據估算，正式配置前請以 B300 實際壓測確認。</p>
  <div class="nav" style="margin-top:18px"><button type="button" data-a="addP">＋ 再建一個專案</button><span class="n">不同專案各自配整片，不能共用。</span></div>
  ${many?`<div class="blk"><h2>${esc(pname(S))}：${R.N} 片，VRAM 共 ${it(R.N*VRAM)} GB</h2>${vram(R)}<p class="why">${why(R)}</p></div>`:''}
@@ -274,7 +274,7 @@ const V={
  <details id="how"><summary>這個數字怎麼算的</summary><p>平台以專案為單位配整張 GPU，所以每個專案各自算出整片，再相加。每個專案分別算「速度」和「VRAM」各需要幾片，取較多的那個。選「順暢」或「最順」時，每個模型至少開 2 份（pod），對話和語音、文件放在不同片，同時使用也不會互相搶。</p><ul><li><b>速度：</b>先算最忙時多少人同時在等回答，再換算每秒要讀寫多少字。選「自動推算」時，把全天用量的 ${S.g.peak}% 放在最忙的一小時。每個人看到的文字以每秒 25 個 token 出現計算。一片 B300 以每秒寫出 ${it(S.g.out)}、讀入 ${it(S.g.in)} 個 token（AI 計算文字的單位）計算，再預留 ${it(S.g.head)}% 餘裕。寫出速度參考 NVIDIA 公布的 Gemma 4 31B 在 B200 上的實測（約 1,097），讀入速度是規劃值。更大的模型依比例放慢，gpt-oss 依公開實測調快 2.5 倍。</li><li><b>語言模型：</b>總參數 × 精度，再加一成載入空間。人數、次數越多，速度需要的片數越多，就自動多開幾份。</li><li><b>同時對話：</b>同時幾段 × 每段長度 × 該模型每個 token 的暫存量。</li><li><b>語音：</b>長問每片 60 線、Whisper 和 Breeze 每片 8 線，參考台灣大哥大公布的測試（Breeze 以 Whisper 為基礎，沿用同一數字）。測試用的是較小的 RTX PRO 6000，所以偏保守。長問沒有公布 VRAM，以測試卡的 96 GB 當上限。</li><li><b>文件：</b>Nemotron 兩種模型採 NVIDIA 公布的每秒頁數，再留 ${it(S.g.head)}% 餘裕。</li><li><b>檢索：</b>向量和重排序模型每份以 ${RAG} GB 規劃。<b>計算和畫圖：</b>使用專用的整片。</li><li><b>pod：</b>選「順暢」或「最順」時，每個語言模型的 pod 各用自己的片。最忙時同時使用的人數，可以自動推算或自己指定比例，預設三成是規劃值。選多個語言模型時，依你填的使用比例分配。</li><li>選「最省」時，語音、文件和語言模型共用同一片。</li><li>每片 288 GB，最多用到 ${S.g.util}%，其餘留給系統。</li></ul><p>這是規劃估算，實際片數以上機測試為準。文件辨識的 VRAM 原廠沒有公布，先以 8 GB 估算。</p>
  <details><summary>調整試算假設（資訊人員使用）</summary><div class="cfg">${Object.entries(CFG).map(([k,l])=>`<label>${l}<input type="number" id="g_${k}" data-g="${k}" step="any" min="${LIM[k][0]}" max="${LIM[k][1]}" value="${S.g[k]}"></label>`).join('')}</div><button type="button" data-a="cfgR">恢復預設</button></details></details>`}};
 let canPrint=false;try{canPrint=window.self===window.top&&!window.claude}catch(e){}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(root()))}catch(e){}}
+function save(){try{sessionStorage.setItem(KEY,JSON.stringify(root()))}catch(e){}}
 function render(jump){
  const id=document.activeElement?.id,open=[...document.querySelectorAll('details[open]')].map(x=>x.id||'in');
  $('steps').innerHTML=STEP.map((n,i)=>`<button type="button" data-go="${i+1}"${S.step===i+1?' aria-current="step"':''}>${n}</button>`).join('');
@@ -337,9 +337,10 @@ function imp(){let L=[],U=[];const v=$('io').value;try{for(const m of v.matchAll
  const k=keep();for(const p of L){p.g=S.g;const i=PS.findIndex(x=>pname(x)===p.name);if(i<0)PS.push(p);else{if(PS[i]===S){p.step=S.step;S=p}PS[i]=p}}
  for(const u of U){S.rows=S.rows.filter(r=>r.name!==u.name);const i=S.ext.findIndex(x=>x.name===u.name);if(i<0)S.ext.push(u);else S.ext[i]=u}if(!S.rows.length)S.rows=[{name:'',ppl:50}];
  $('io').value='';render(true);toast(L.length?`已加入 ${L.length} 個專案`:`已把 ${U.length} 個單位加入目前的專案`,k)}
-function start(d){let s=null;const get=k=>JSON.parse(localStorage.getItem(k));
- try{if(!load(d)&&!load(get(KEY))){s=clean(d)||clean(get(OLD3)); // 舊版只有一份內容，轉成一個專案
-  if(!s){const L=(get(OLD)?.units||[]).map(cUnit).filter(u=>u&&u.ppl);if(L.length){const[u,...r]=L;s=clean({...D0(),rows:[{name:u.name,ppl:u.ppl,o:!NAMES.includes(u.name)}],uses:u.uses,f:u.f,p:u.p,ext:r})}}}}catch(e){}
+// 每次開啟都從頭開始；只有重新整理時保留，避免誤按就要重填
+function start(d){let s=null;
+ try{for(const k of ['cib-b300-v4','cib-b300-v3','cib-b300-v2'])localStorage.removeItem(k)}catch(e){} // 清掉舊版留在電腦裡的內容
+ try{if(!load(d)&&!(s=clean(d))){if(performance.getEntriesByType('navigation')[0]?.type==='reload')load(JSON.parse(sessionStorage.getItem(KEY)));else sessionStorage.removeItem(KEY)}}catch(e){}
  if(s){S=s;PS=[s]}for(const p of PS)p.g=S.g;if(check(S.step))S.step=1;render()}
 const hot=window.claude?.hot;hot?.snapshot?.(root);
 if(hot?.ready)hot.ready(start);else start(hot?.data);
