@@ -181,7 +181,7 @@ const it=(x,d=0)=>x.toLocaleString('zh-TW',{maximumFractionDigits:d}),gb=x=>x>0&
 const tk=x=>x>=1000?it(x/1000,x<1e4?1:0)+'K':it(x);
 const ready=()=>units().length>0;
 const parts=R=>[['語言模型',R.mw,1],['同時對話',R.kv,2],['語音轉文字',R.ag,3],['文件辨識',R.og,4]].filter(x=>x[1]>0);
-const vram=R=>{const tot=R.N*VRAM;return `<div class="stk" role="img" aria-label="VRAM 共 ${it(tot)} GB，用到約 ${it(R.used)} GB">${parts(R).map(([n,g,c])=>`<i style="width:${g/tot*100}%;background:var(--m${c})"></i>`).join('')}</div><div class="leg">${parts(R).map(([n,g,c])=>`<div><i style="background:var(--m${c})"></i>${n}<b>${gb(g)}</b></div>`).join('')}<div><i style="border:1.5px solid var(--edge)"></i>空著<b>${gb(Math.max(0,tot-R.used))}</b></div></div>`};
+const vram=R=>{const tot=R.N*VRAM,sys=Math.min(tot*(1-S.g.util/100),Math.max(0,tot-R.used)),left=Math.max(0,tot-R.used-sys);return `<div class="stk" role="img" aria-label="VRAM 共 ${it(tot)} GB，用到約 ${it(R.used)} GB">${parts(R).map(([n,g,c])=>`<i style="width:${g/tot*100}%;background:var(--m${c})"></i>`).join('')}<i style="margin-left:auto;width:${sys/tot*100}%;background:var(--line)"></i></div><div class="leg">${parts(R).map(([n,g,c])=>`<div><i style="background:var(--m${c})"></i>${n}<b>${gb(g)}</b></div>`).join('')}<div><i style="background:var(--line)"></i>系統保留<b>${gb(sys)}</b></div><div><i style="border:1.5px solid var(--edge)"></i>剩餘容量<b>${gb(left)}</b></div></div>`};
 const why=R=>{const g=R.G[0],m=S.qos?2:1,t=[];
  if(R.G.length>1)t.push(R.G.map(x=>`${x.n} ${x.N} 片`).join('，')+'，分開放，不會互相拖慢。');
  if(g.N>m||g.nv>1)t.push(g.nv>g.ns?'對話的片數由 VRAM 決定，再少就放不下。':g.ns>g.nv?'對話的片數由速度決定，最忙的時候要這麼多片才來得及回應。':'對話需要的片數，用速度和 VRAM 算出來相同。');
