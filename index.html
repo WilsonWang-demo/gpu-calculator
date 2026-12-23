@@ -120,10 +120,10 @@ const LLM={
 const ASR={breeze:{n:'Breeze ASR 25',by:'聯發科技，臺灣',d:'針對臺灣國語和中英夾雜',gb:4.5,line:.22},whisper:{n:'Whisper large-v3',by:'OpenAI，美國',d:'支援多國語言，使用廣泛',gb:4.5,line:.22},own:{n:'其他語音模型',by:'自己填 VRAM',d:'例如語音廠商提供的模型',line:0}};
 const OCR={nemo:{n:'Nemotron OCR v2',by:'NVIDIA，美國',d:'支援繁體中文，速度快',gb:8},granite:{n:'Granite Docling 258M',by:'IBM，美國',d:'擅長保留表格版面，中文為實驗性支援',gb:8},own:{n:'其他文件辨識模型',by:'自己填 VRAM',d:'例如既有的辨識軟體'}};
 const VRAM=288;
-const G0={out:381,in:1905,peak:20,page:800,util:90,line:30,ocr:10};
-const CFG={out:'每片每秒寫出（token）',in:'每片每秒讀入（token）',peak:'最忙一小時占全天用量（%）',page:'每頁文件換算（token）',util:'每片可使用的 VRAM（%）',line:'每片語音可同時處理（線）',ocr:'每片文件辨識每秒（頁）'};
-const LIM={out:[1,1e6],in:[1,1e6],peak:[1,100],page:[50,5000],util:[10,100],line:[1,1000],ocr:[.1,1000]};
-const D0=()=>({v:3,step:1,rows:[{name:'',ppl:50}],uses:['case','sum','qa'],f:8,p:20,ext:[],llm:['gemma31'],bits:8,cu:{P:70,A:70,kv:160},conc:0,ctx:0,asr:{on:false,m:'breeze',n:10,gb:10},ocr:{on:false,m:'nemo',n:500,gb:10},g:{...G0}});
+const G0={out:1000,in:5000,head:30,peak:20,page:800,util:90,line:30,ocr:10};
+const CFG={out:'每片每秒寫出（token）',in:'每片每秒讀入（token）',head:'預留的速度餘裕（%）',peak:'最忙一小時占全天用量（%）',page:'每頁文件換算（token）',util:'每片可使用的 VRAM（%）',line:'每片語音可同時處理（線）',ocr:'每片文件辨識每秒（頁）'};
+const LIM={out:[1,1e6],in:[1,1e6],head:[0,90],peak:[1,100],page:[50,5000],util:[10,100],line:[1,1000],ocr:[.1,1000]};
+const D0=()=>({v:3,step:1,rows:[{name:'',ppl:50}],uses:['case','sum','qa'],f:8,p:20,ext:[],llm:['gemma31'],bits:8,cu:{P:70,A:70,kv:160},conc:0,ctx:0,th:0,asr:{on:false,m:'breeze',n:10,gb:10},ocr:{on:false,m:'nemo',n:500,gb:10},g:{...G0}});
 let S=D0(),old=null,tm,lastErr='';
 // ---- 檢查讀入的資料 ----
 const num=(v,a,b,d)=>typeof v==='number'&&Number.isFinite(v)?Math.min(b,Math.max(a,v)):d;
@@ -140,19 +140,20 @@ function clean(x){
  d.rows=x.rows.slice(0,60).map(r=>({name:str(r?.name),ppl:num(r?.ppl,0,20000,0),o:!!r?.o}));if(!d.rows.length)d.rows=[{name:'',ppl:50}];
  d.uses=Array.isArray(x.uses)?x.uses.filter(k=>USES[k]):d.uses;d.f=num(x.f,0,500,8);d.p=num(x.p,1,500,20);d.ext=x.ext.map(cUnit).filter(Boolean);
  d.llm=Array.isArray(x.llm)?x.llm.filter(k=>LLM[k]||k==='own'):d.llm;d.bits=[16,8,4].includes(x.bits)?x.bits:8;
- d.cu={P:num(x.cu?.P,.1,5000,70),A:num(x.cu?.A,.1,5000,70),kv:num(x.cu?.kv,0,5000,160)};d.conc=num(x.conc,0,20000,0);d.ctx=num(x.ctx,0,1e6,0);
+ d.cu={P:num(x.cu?.P,.1,5000,70),A:num(x.cu?.A,.1,5000,70),kv:num(x.cu?.kv,0,5000,160)};d.conc=num(x.conc,0,20000,0);d.ctx=num(x.ctx,0,1e6,0);d.th=num(x.th,0,20000,0);
  for(const[k,T]of[['asr',ASR],['ocr',OCR]]){const y=x[k]||{};d[k]={on:!!y.on,m:T[y.m]?y.m:d[k].m,n:num(y.n,1,1e6,d[k].n),gb:num(y.gb,.1,2000,10)}}
- for(const k in G0)d.g[k]=num(x.g?.[k],...LIM[k],G0[k]);return d}
+ const g=x.g?.head===undefined?{...x.g,out:G0.out,in:G0.in}:x.g;for(const k in G0)d.g[k]=num(g[k],...LIM[k],G0[k]); // 舊版存檔沒有 head，速度改用新值
+ return d}
 // ---- 計算 ----
 const units=()=>[...S.rows.filter(r=>r.name&&r.ppl).map(r=>({name:r.name,ppl:r.ppl,uses:S.uses,f:S.f,p:S.p})),...S.ext];
 const model=k=>k==='own'?{n:'自訂模型',...S.cu}:LLM[k];
 const size=m=>(m.gb||m.P*S.bits/8)*1.1; // 模型檔＋一成載入空間（GB）
 const ctxGB=(m,t)=>(t*(m.kv||0)*1024+Math.min(t,m.win||0)*(m.wkv||0)*1024+(m.fix||0)*1048576)/1e9;
 function calc(list=units()){
- let sp=0,U=0,L=[];
- for(const u of list)for(const k of u.uses){const d=USES[k],v=t=>typeof t==='function'?t(u.p):t,ti=v(d.ti),to=v(d.to);
+ const h=1-S.g.head/100;let sp=0,U=0,L=[];
+ for(const u of list)for(const k of u.uses){const d=USES[k],v=t=>typeof t==='function'?t(u.p):t,ti=v(d.ti),to=v(d.to)+S.th;
   const r=u.ppl*u.f/u.uses.length*S.g.peak/100/3600*d.calls,c=r*(1+to/25); // 每段約 1 秒開始回應，之後每秒 25 token
-  sp+=Math.max(r*ti/S.g.in,r*to/S.g.out);U+=c;L.push([c,ti+to])}
+  sp+=Math.max(r*ti/S.g.in,r*to/S.g.out)/h;U+=c;L.push([c,ti+to])}
  const auto=Math.max(U>0?1:0,U),avg=U?L.reduce((a,[c,t])=>a+c*t,0)/U:0,conc=S.conc||auto,ctx=S.ctx||avg;
  if(S.conc&&U)sp*=S.conc/U; // 自己指定同時段數時，讀寫量依比例調整
  const cap=VRAM*S.g.util/100,ms=S.llm.map(model),n=ms.length;let need=0,mw=0,kv=0,big=0,bins=[],items=[],bad=false,cp=[];
@@ -169,14 +170,14 @@ function calc(list=units()){
  for(const[t,g]of items.filter(x=>x[0]==='w').sort((a,b)=>b[1]-a[1])){const i=bins.findIndex(b=>b+g<=cap+1e-6);if(i<0)bins.push(g);else bins[i]+=g}
  let free=bins.reduce((a,b)=>a+cap-b,0),q=items.filter(x=>x[0]==='kv').reduce((a,x)=>a+x[1],0);
  const nv=big+bins.length+(q>free?Math.ceil((q-free)/cap-1e-6):0),speed=need+as+os,ns=speed>0?Math.max(1,Math.ceil(speed-.005)):0;
- return{N:Math.max(nv,ns),nv,ns,speed,need,mw,kv,ag,og,used:mw+kv+ag+og,conc,auto,ctx,avg,cp,cap,bad,multi:cp.filter(x=>x[2]>1)}}
+ return{load:Math.min(1,Math.max(speed,(mw+kv+ag+og)/cap)),N:Math.max(nv,ns),nv,ns,speed,need,mw,kv,ag,og,used:mw+kv+ag+og,conc,auto,ctx,avg,cp,cap,bad,multi:cp.filter(x=>x[2]>1)}}
 // ---- 顯示 ----
 const it=(x,d=0)=>x.toLocaleString('zh-TW',{maximumFractionDigits:d}),gb=x=>x>0&&x<1?'不到 1 GB':it(x)+' GB';
 const tk=x=>x>=1000?it(x/1000,x<1e4?1:0)+'K':it(x);
 const ready=()=>units().length>0;
 const parts=R=>[['語言模型',R.mw,1],['同時對話',R.kv,2],['語音轉文字',R.ag,3],['文件辨識',R.og,4]].filter(x=>x[1]>0);
 const vram=R=>{const tot=R.N*VRAM;return `<div class="stk" role="img" aria-label="VRAM 共 ${it(tot)} GB，用到約 ${it(R.used)} GB">${parts(R).map(([n,g,c])=>`<i style="width:${g/tot*100}%;background:var(--m${c})"></i>`).join('')}</div><div class="leg">${parts(R).map(([n,g,c])=>`<div><i style="background:var(--m${c})"></i>${n}<b>${gb(g)}</b></div>`).join('')}<div><i style="border:1.5px solid var(--edge)"></i>空著<b>${gb(Math.max(0,tot-R.used))}</b></div></div>`};
-const why=R=>(R.N===1?'一片就放得下，速度也足夠。':R.nv>R.ns?'片數由 VRAM 決定，片數再少就放不下。':R.ns>R.nv?'片數由速度決定，最忙的時候要這麼多片才來得及回應。':'速度和 VRAM 需要的片數相同。')+(R.multi.length?R.multi.map(([n,c,k])=>`${esc(n)} 一份要用 ${k} 片`).join('，')+'。':'')+(R.bad?'自訂模型太大，超出可評估範圍。':'');
+const why=R=>(R.N===1?`一片就夠，大約用到${R.load<.01?'不到 1%':` ${Math.ceil(R.load*100)}%`}。多個單位可以共用，請加在一起評估，不要把各單位的片數相加。`:R.nv>R.ns?'片數由 VRAM 決定，片數再少就放不下。':R.ns>R.nv?'片數由速度決定，最忙的時候要這麼多片才來得及回應。':'速度和 VRAM 需要的片數相同。')+(R.multi.length?R.multi.map(([n,c,k])=>`${esc(n)} 一份要用 ${k} 片`).join('，')+'。':'')+(R.bad?'自訂模型太大，超出可評估範圍。':'');
 function pan(){const R=calc(),ok=ready();
  $('pan').innerHTML=ok?`<h2>目前評估</h2><div class="big">${R.N}<span>片 B300</span></div><p class="vr">VRAM 共 <b>${it(R.N*VRAM)} GB</b></p>${vram(R)}<p class="why">${why(R)}</p>`:'<h2>目前評估</h2><p style="margin-top:8px">選好單位和人數，這裡就會顯示需要幾片 B300。</p>';
  $('bar').innerHTML=S.step===5?'':`<span>${ok?`<b>${R.N} 片 B300</b><small>VRAM 共 ${it(R.N*VRAM)} GB</small>`:'<small>先選單位和人數</small>'}</span><button type="button" class="go" data-a="next">${S.step===4?'看結果':'下一步'}</button>`;
@@ -198,6 +199,7 @@ const V={
  <div class="blk opts">${Object.entries(LLM).map(([k,m])=>card(k,m,'llm',S.llm.includes(k),gb(size(m)))).join('')}${card('own',{n:'其他模型',by:'自己填規格',d:'清單裡沒有的模型'},'llm',S.llm.includes('own'),gb(size(model('own'))))}</div>
  ${S.llm.includes('own')?`<div class="sub2"><div class="cfg">${[['P','總參數（十億，B）'],['A','每次啟動參數（B），一般模型同上'],['kv','每 token 對話暫存（KiB）']].map(([k,l])=>`<label>${l}<input type="number" id="cu-${k}" data-cu="${k}" min="0" step="any" value="${S.cu[k]}"></label>`).join('')}</div></div>`:''}
  ${S.llm.length>1?`<p class="sub" style="margin-top:14px">選了 ${S.llm.length} 個模型，用量會平均分給它們。</p>`:''}
+ <div class="blk"><h2>回答前要先思考嗎？</h2><p class="n" style="margin-bottom:10px">有些模型會先寫一段推理再回答，答案較周延，但要多花算力。</p>${seg('th',[[0,'不用','直接回答'],[1000,'一般','每次多寫約 1,000 token'],[4000,'深入','每次多寫約 4,000 token']],S.th)}</div>
  <details id="adv"><summary>進階：併發、對話長度、模型精度</summary><p class="n" id="auto"></p>
  <div class="blk"><h3>同時有幾段對話在跑？（併發）</h3><p class="n" style="margin-bottom:8px">選自動，就依人數和使用頻率推算最忙的時候。</p>${seg('conc',[[0,'自動'],[10,'10 段'],[50,'50 段'],[100,'100 段'],[200,'200 段']],S.conc,true)}</div>
  <div class="blk"><h3>每段對話保留多長？（context）</h3><p class="n" style="margin-bottom:8px">AI 一次能記住的內容，越長越占 VRAM。32K 大約是 40 頁文件。</p>${seg('ctx',[[0,'自動'],[8192,'8K'],[32768,'32K'],[131072,'128K']],S.ctx)}</div>
@@ -211,10 +213,10 @@ const V={
  return `<h1 tabindex="-1">${L.length===1?esc(L[0].name):L.length+' 個單位'}需要</h1>
  <div class="res"><div><div class="big">${R.N}<span>片 B300</span></div><p class="vr">VRAM 共 <b>${it(R.N*VRAM)} GB</b></p>${R.N>1?`<p class="n">${R.N} 片 × 每片 ${VRAM} GB</p>`:''}<div class="gpus" aria-hidden="true">${'<div class="gpu"></div>'.repeat(Math.min(R.N,64))}</div></div>
  <div><h2>VRAM 用在哪裡</h2>${vram(R)}<p class="why">${why(R)}</p></div></div>
- <div class="blk"><h2>評估條件</h2>${row('誰會用',L.map(u=>`${esc(u.name)} ${it(u.ppl)} 人`).join('、')+(L.length>1?`，共 ${it(pp)} 人`:''),1)}${row('做什麼',S.rows.some(r=>r.name&&r.ppl)?`${S.uses.map(k=>USES[k].n).join('、')}，每人一天約 ${it(S.f,1)} 次`:'依各單位傳來的內容',2)}${row('語言模型',R.cp.map(([n,c,k])=>`${esc(n)}，放 ${c} 份${k>1?`，每份用 ${k} 片`:''}`).join('；'),3)}${row('併發和長度',`最忙時同時約 ${it(Math.ceil(R.conc))} 段對話，每段約 ${tk(R.ctx)} token`,3)}${row('語音轉文字',S.asr.on?`${ASR[S.asr.m].n}，同時 ${it(S.asr.n)} 線`:'沒有計入',4)}${row('文件辨識',S.ocr.on?`${OCR[S.ocr.m].n}，每小時 ${it(S.ocr.n)} 頁`:'沒有計入',4)}</div>
+ <div class="blk"><h2>評估條件</h2>${row('誰會用',L.map(u=>`${esc(u.name)} ${it(u.ppl)} 人`).join('、')+(L.length>1?`，共 ${it(pp)} 人`:''),1)}${row('做什麼',S.rows.some(r=>r.name&&r.ppl)?`${S.uses.map(k=>USES[k].n).join('、')}，每人一天約 ${it(S.f,1)} 次`:'依各單位傳來的內容',2)}${row('語言模型',R.cp.map(([n,c,k])=>`${esc(n)}，放 ${c} 份${k>1?`，每份用 ${k} 片`:''}`).join('；'),3)}${row('併發和長度',`最忙時同時約 ${it(Math.ceil(R.conc))} 段對話，每段約 ${tk(R.ctx)} token${S.th?'，回答前先思考':''}`,3)}${row('語音轉文字',S.asr.on?`${ASR[S.asr.m].n}，同時 ${it(S.asr.n)} 線`:'沒有計入',4)}${row('文件辨識',S.ocr.on?`${OCR[S.ocr.m].n}，每小時 ${it(S.ocr.n)} 頁`:'沒有計入',4)}</div>
  <div class="nav"><button type="button" class="go" data-a="copy">複製結果</button>${canPrint?'<button type="button" data-a="print">列印或存成 PDF</button>':''}<button type="button" class="txt" data-a="reset">全部重來</button></div>
  <details id="impBox"><summary>加入其他單位傳來的結果</summary><p class="n">各單位按「複製結果」後把文字傳給你，貼在這裡就會一起計算。語言模型、語音和文件辨識以你這一頁選的為準。</p><textarea id="io" aria-label="貼上其他單位的結果"></textarea><button type="button" data-a="imp">加入</button></details>
- <details id="how"><summary>這個數字怎麼算的</summary><p>分別算「速度」和「VRAM」各需要幾片，取較多的那個。</p><ul><li><b>速度：</b>把全天用量的 ${S.g.peak}% 放在最忙的一小時。規劃上一片 B300 每秒寫出 ${it(S.g.out)}、讀入 ${it(S.g.in)} 個 token（AI 計算文字的單位），比 Gemma 4 31B 更大的模型依比例放慢。</li><li><b>語言模型：</b>總參數 × 精度，再加一成載入空間。速度需要越多片，就要放越多份。</li><li><b>同時對話：</b>同時幾段 × 每段長度 × 該模型每個 token 的暫存量。</li><li><b>語音和文件：</b>每片以 ${it(S.g.line)} 線語音、每秒 ${it(S.g.ocr,1)} 頁文件規劃，可以和語言模型放在同一片。</li><li>每片 288 GB，最多用到 ${S.g.util}%，其餘留給系統。沒有另外加故障備用的片數。</li></ul><p>這是規劃估算，實際片數以上機測試為準。文件辨識的 VRAM 原廠沒有公布，先以 8 GB 估算。</p>
+ <details id="how"><summary>這個數字怎麼算的</summary><p>分別算「速度」和「VRAM」各需要幾片，取較多的那個。</p><ul><li><b>速度：</b>把全天用量的 ${S.g.peak}% 放在最忙的一小時。一片 B300 以每秒寫出 ${it(S.g.out)}、讀入 ${it(S.g.in)} 個 token（AI 計算文字的單位）計算，再預留 ${it(S.g.head)}% 餘裕。寫出速度參考 NVIDIA 公布的 Gemma 4 31B 在 B200 上的實測（約 1,097），讀入速度是規劃值。更大的模型依比例放慢。</li><li><b>語言模型：</b>總參數 × 精度，再加一成載入空間。速度需要越多片，就要放越多份。</li><li><b>同時對話：</b>同時幾段 × 每段長度 × 該模型每個 token 的暫存量。</li><li><b>語音和文件：</b>每片以 ${it(S.g.line)} 線語音、每秒 ${it(S.g.ocr,1)} 頁文件規劃，可以和語言模型放在同一片。</li><li>每片 288 GB，最多用到 ${S.g.util}%，其餘留給系統。沒有另外加故障備用的片數。</li></ul><p>這是規劃估算，實際片數以上機測試為準。文件辨識的 VRAM 原廠沒有公布，先以 8 GB 估算。</p>
  <details><summary>調整試算假設（資訊人員使用）</summary><div class="cfg">${Object.entries(CFG).map(([k,l])=>`<label>${l}<input type="number" id="g_${k}" data-g="${k}" step="any" min="${LIM[k][0]}" max="${LIM[k][1]}" value="${S.g[k]}"></label>`).join('')}</div><button type="button" data-a="cfgR">恢復預設</button></details></details>`}};
 let canPrint=false;try{canPrint=window.self===window.top&&!window.claude}catch(e){}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -259,7 +261,7 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;if($('err'))
  else if(d.g){const n=Number(t.value),l=LIM[d.g];if(t.value!==''&&n>=l[0]&&n<=l[1])S.g[d.g]=n;render()}});
 // ---- 複製與彙整 ----
 const enc=o=>btoa(Array.from(new TextEncoder().encode(JSON.stringify(o)),c=>String.fromCharCode(c)).join('')),dec=s=>JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0))));
-function report(){const R=calc(),L=units();return['B300 片數評估結果',`需要 ${R.N} 片 B300，VRAM 共 ${it(R.N*VRAM)} GB`,`VRAM 用量：${parts(R).map(([n,g])=>`${n} ${gb(g)}`).join('、')}`,'',...L.map(u=>`${u.name}：${it(u.ppl)} 人，每人一天約 ${it(u.f,1)} 次（${u.uses.map(k=>USES[k].n).join('、')}）`),`語言模型：${R.cp.map(([n,c])=>`${n} × ${c} 份`).join('、')}`,`併發：同時約 ${it(Math.ceil(R.conc))} 段，每段約 ${tk(R.ctx)} token`,`語音轉文字：${S.asr.on?`${ASR[S.asr.m].n}，同時 ${it(S.asr.n)} 線`:'沒有計入'}`,`文件辨識：${S.ocr.on?`${OCR[S.ocr.m].n}，每小時 ${it(S.ocr.n)} 頁`:'沒有計入'}`,'','（彙整用，請保留下一行）','GPU1:'+enc(L)].join('\n')}
+function report(){const R=calc(),L=units();return['B300 片數評估結果',`需要 ${R.N} 片 B300，VRAM 共 ${it(R.N*VRAM)} GB`,`VRAM 用量：${parts(R).map(([n,g])=>`${n} ${gb(g)}`).join('、')}`,'',...L.map(u=>`${u.name}：${it(u.ppl)} 人，每人一天約 ${it(u.f,1)} 次（${u.uses.map(k=>USES[k].n).join('、')}）`),`語言模型：${R.cp.map(([n,c])=>`${n} × ${c} 份`).join('、')}`,`併發：同時約 ${it(Math.ceil(R.conc))} 段，每段約 ${tk(R.ctx)} token${S.th?'，回答前先思考':''}`,`語音轉文字：${S.asr.on?`${ASR[S.asr.m].n}，同時 ${it(S.asr.n)} 線`:'沒有計入'}`,`文件辨識：${S.ocr.on?`${OCR[S.ocr.m].n}，每小時 ${it(S.ocr.n)} 頁`:'沒有計入'}`,'','（彙整用，請保留下一行）','GPU1:'+enc(L)].join('\n')}
 async function copy(){const t=report();try{await navigator.clipboard.writeText(t);toast('已複製，可以貼到郵件或公文')}catch(e){$('impBox').open=true;$('io').value=t;$('io').focus();$('io').select();toast('請按 Ctrl+C 複製選取的文字')}}
 function imp(){let L=[];try{for(const m of $('io').value.matchAll(/GPU1:([A-Za-z0-9+/=]+)/g)){const a=dec(m[1]);if(!Array.isArray(a))throw 0;L.push(...a.map(cUnit))}}catch(e){L=[null]}
  if(!L.length||L.includes(null)){toast('找不到可以加入的內容，請貼上完整的複製結果');return}
