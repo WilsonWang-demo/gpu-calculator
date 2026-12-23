@@ -21,3 +21,7 @@
 - 語音線數參考[台灣大哥大公布的測試](https://corp.taiwanmobile.com/press-release/news/press_20260318_800235.html)（RTX PRO 6000：長問 60 線、Whisper large-v3 8 線）；長問未公布 VRAM，以測試卡 96 GB 為上限。
 
 結果為規劃估算，實際片數以上機測試為準。
+
+## 另一個頁面
+
+[AI 應用上架流程](https://wilsonwang-demo.github.io/gpu-calculator/ai-onboarding/)：六個步驟的操作練習，資料是示範內容，不會儲存或上傳，每次開啟都從頭開始。檔案在 `ai-onboarding/index.html`。
